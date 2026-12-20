@@ -78,17 +78,8 @@ async function main(): Promise<void> {
   cpSync(gameSource, gameDest, { recursive: true });
   cpSync(screenshotsSource, screenshotsDest, { recursive: true });
 
-  const dossier = await buildWithVendor();
-
-  if (typeof dossier === "string" && dossier.trim().length > 0) {
-    writeFileSync(dossierPath, dossier.endsWith("\n") ? dossier : dossier + "\n");
-  } else if (dossier !== null && typeof dossier === "object") {
-    writeFileSync(dossierPath, JSON.stringify(dossier, null, 2) + "\n");
-  } else if (!existsSync(dossierPath)) {
-    throw new Error(
-      "buildDossier returned no dossier and did not write dossier.json",
-    );
-  }
+  const dossierBytes = (await buildWithVendor()) as Uint8Array;
+  writeFileSync(dossierPath, dossierBytes);
 }
 
 main().catch((error: unknown) => {
