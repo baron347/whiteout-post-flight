@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WHITEOUT POST — 9 sorties, 24 stages, 4 storm fronts, 6 upgrades, 12 feats</title>
+<title>WHITEOUT POST — 9 sorties, 24 stages, 4 storm fronts, 8 radio decisions, 6 upgrades, 3 refits, 14 feats</title>
 <style>
   html,body{margin:0;padding:0;background:#050b18;height:100%;overflow:hidden}
   #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(1200px 700px at 50% 30%,#10264d 0%,#050b18 70%)}
@@ -16,7 +16,8 @@
 "use strict";
 /* ============================================================
    WHITEOUT POST
-   9 sorties, 24 stages, 4 storm fronts, 6 upgrades, 12 feats —
+   9 sorties, 24 stages, 4 storm fronts, 8 radio decisions,
+   6 upgrades, 3 refits, 14 feats —
    fly the last mountain mail through the blizzard before the
    pass closes. Original browser flight game, single file.
    ============================================================ */
@@ -54,7 +55,16 @@ const FEATS=[
  {id:"fast",       name:"TAILWIND DEVIL",    desc:"Exceed 210 kt ground speed"},
  {id:"decider",    name:"HARD CALLS",        desc:"Make 5 radio decisions"},
  {id:"three_sorties",name:"ROUTE REGULAR",   desc:"Complete 3 sorties"},
- {id:"all_sorties",name:"LAST POST LEGEND",  desc:"Complete all 9 sorties"}
+ {id:"all_sorties",name:"LAST POST LEGEND",  desc:"Complete all 9 sorties"},
+ {id:"near_miss3", name:"NEAR-MISS ARTIST",  desc:"Graze 3 rings without threading them"},
+ {id:"bingo_push", name:"BINGO CALLER",      desc:"Finish a sortie after pushing on bingo fuel"}
+];
+/* 3 hangar refit plans — free to swap between sorties, each trades one
+   strength against one weakness for the next sortie. */
+const REFITS=[
+ {id:"storm",    name:"STORM TRIM",   desc:"+8% top speed · +25% turbulence feel"},
+ {id:"cargo",    name:"CARGO RIG",    desc:"+50% parcel-drop score · -6% top speed"},
+ {id:"endurance",name:"ENDURANCE RIG",desc:"-30% fuel burn · -10% climb"}
 ];
 /* 9 sorties x 2-3 stages = 24 stages. Goals are live checklist items. */
 const SORTIES=[
@@ -143,7 +153,9 @@ const G={
  decision:null, decisionTimer:0, decisionsMade:0, decisionIdx:0, nextDecisionAt:0,
  banner:'', bannerSub:'', bannerT:0, warn:'', shake:0, flash:0, paused:false, finished:false,
  owned:{}, featsDone:{}, featToast:'', featT:0, sortiesDone:0, result:null, menuSel:0, shopSel:0,
- radioTimer:4, hailT:0, altBandT:0, demo:false, endReason:'', keys:{}, dropCooldown:0, stall:0
+ radioTimer:4, hailT:0, altBandT:0, demo:false, endReason:'', keys:{}, dropCooldown:0, stall:0,
+ particles:[], nearMiss:0, bingoArmed:true, bingoPush:false, pendingBingo:false,
+ refit:null, prevStageDist:0
 };
 const sortie=()=>SORTIES[G.sortieIdx];
 const stage=()=>sortie().stages[G.stageIdx];
@@ -160,6 +172,11 @@ function terrainScreenY(worldX){ return 618 - terrainH(worldX,sortie().seed)*0.4
 
 function addRadio(from,text,urgent){ G.radio.unshift({from,text,urgent:!!urgent,age:0}); if(G.radio.length>6)G.radio.pop(); }
 function popup(x,y,text,color,big){ G.popups.push({x,y,text,color:color||'#ffd166',age:0,big:!!big}); }
+function burst(x,y,color,n,spd){ for(let i=0;i<(n||36);i++){ const a=Math.random()*TAU,
+  v=(0.25+Math.random()*0.75)*(spd||230);
+  G.particles.push({x,y,vx:Math.cos(a)*v-70,vy:Math.sin(a)*v,age:0,
+    life:0.9+Math.random()*1.5,color,size:1.6+Math.random()*3.2,grav:120}); }
+ if(G.particles.length>420)G.particles.splice(0,G.particles.length-420); }
 function banner(main,sub){ G.banner=main; G.bannerSub=sub||''; G.bannerT=3.2; }
 function awardFeat(id){ if(G.featsDone[id])return; G.featsDone[id]=true;
  const f=FEATS.find(f=>f.id===id); G.featToast='FEAT UNLOCKED — '+f.name; G.featT=3.4; G.score+=500; }
@@ -181,7 +198,7 @@ function buildStage(){
  const nGates=(gateGoal?gateGoal.target:3)+2;
  for(let i=0;i<nGates;i++){
    const gx=520+ (st.len-900)*(i+0.5)/nGates + (rng()-0.5)*160;
-   G.gates.push({x:gx,y:170+rng()*300,r:52+rng()*16,hit:false,missed:false,
+   G.gates.push({x:gx,y:170+rng()*300,r:52+rng()*16,hit:false,missed:false,near:false,
      label:'RING '+(i+1), kind: i%4===3?'BONUS':'GATE'});
  }
  const dropGoal=G.goals.find(g=>g.type==='drop');
@@ -200,7 +217,8 @@ function startSortie(idx){
  G.clock=sortie().time; G.dist=0; G.totalDist=sortie().stages.reduce((a,s)=>a+s.len,0);
  G.fuelMax=G.owned.tank?135:100; G.fuel=G.fuelMax; G.planeY=330; G.vy=0; G.throttle=0.62; G.speed=118;
  G.combo=1; G.comboTimer=0; G.bestCombo=1; G.decision=null; G.decisionIdx=G.sortieIdx%DECISIONS.length;
- G.nextDecisionAt=G.totalDist*0.32; G.popups=[]; G.parcels=[]; G.radio=[];
+ G.nextDecisionAt=G.totalDist*0.32; G.popups=[]; G.parcels=[]; G.radio=[]; G.particles=[];
+ G.bingoArmed=true; G.bingoPush=false; G.pendingBingo=false; G.prevStageDist=0;
  for(const c of COMPONENTS)G.damage[c]=Math.max(0,G.damage[c]-55); /* field repairs between sorties */
  addRadio('KESTREL TOWER', sortie().name+' cleared for departure. '+front().name+' inbound.',true);
  addRadio('DISPATCH','Cargo: '+sortie().cargo+'. Clock is the pass closing — beat it.');
@@ -208,7 +226,8 @@ function startSortie(idx){
 }
 function goalProgress(type,amt){
  for(const g of G.goals){ if(g.type===type&&!g.done){ g.got=Math.min(g.target,g.got+amt);
-   if(g.got>=g.target){ g.done=true; addScore(600,640,150,'GOAL ✓ +'); addRadio('DISPATCH','Checklist complete: '+g.label); } } }
+   if(g.got>=g.target){ g.done=true; addScore(600,640,150,'GOAL ✓ +'); burst(640,196,'#7CFC9B',44,260);
+     addRadio('DISPATCH','Checklist complete: '+g.label); } } }
 }
 function finishSortie(ok,reason){
  if(G.finished)return; G.finished=true; G.mode='result'; G.endReason=reason;
@@ -220,6 +239,7 @@ function finishSortie(ok,reason){
    if(G.clock<10)awardFeat('storm_escape');
    if(G.sortiesDone>=3)awardFeat('three_sorties');
    if(G.sortiesDone>=9)awardFeat('all_sorties');
+   if(G.bingoPush)awardFeat('bingo_push');
  }
  G.result={ok,reason,bonus,goalsDone,goalsTotal:G.goals.length,
    score:G.score,bestCombo:G.bestCombo,hull:Math.round(hullPct()),
@@ -246,6 +266,8 @@ addEventListener('keydown',e=>{
  if(G.mode==='shop'){
    const n=parseInt(k,10);
    if(n>=1&&n<=UPGRADES.length)buyUpgrade(n-1);
+   if(n>=7&&n<=9){ G.refit=REFITS[n-7].id;
+     popup(640,300,'REFIT: '+REFITS[n-7].name,'#9be7ff',true); }
    if(k==='enter')startSortie(Math.min(G.sortieIdx+1,SORTIES.length-1));
    return;
  }
@@ -273,15 +295,32 @@ function resolveDecision(which){
  if(eff.damage)hurt(eff.damage);
  if(eff.calm)G.calmT=(G.calmT||0)+eff.calm;
  if(eff.gusts)G.gustT=(G.gustT||0)+eff.gusts;
+ if(eff.comboReset)G.combo=1;
+ if(eff.bingoPush){ G.bingoPush=true; popup(640,168,'BINGO PUSH — NO RESERVE','#ff9f43',true); }
  addRadio(d.from,'Copy that: '+d[which][0]+'. '+d[which][1]+'.',true);
  popup(640,205,d[which][0],'#7CFC9B',true);
  G.decision=null;
+}
+
+/* Bingo fuel: at 25% the tower forces the call — divert to a cache
+   (fuel, but clock + combo die) or push on bingo for points and a feat. */
+function triggerBingo(){
+ G.bingoArmed=false; G.pendingBingo=false;
+ G.decision={from:'DISPATCH — BINGO FUEL',
+  text:'Bingo fuel: 25% left and the front is eating the chart. Divert to the cache strip, or push on bingo and trust the tailwind?',
+  a:['DIVERT TO CACHE','+22% fuel, -20s clock, combo lost',{fuel:22,time:-20,comboReset:true}],
+  b:['PUSH ON BINGO','+2,000 pts, burn +25%, finish for BINGO CALLER feat',{score:2000,bingoPush:true}]};
+ G.decisionTimer=9;
+ addRadio('DISPATCH','Bingo fuel — 25%. Make the call, postie.',true);
 }
 
 /* ---------------- UPDATE ---------------- */
 function update(dt){
  G.t+=dt;
  for(const p of G.popups)p.age+=dt; G.popups=G.popups.filter(p=>p.age<1.9);
+ for(const p of G.particles){ p.age+=dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=(p.grav||0)*dt;
+   p.vx*=Math.exp(-dt*1.4); }
+ G.particles=G.particles.filter(p=>p.age<p.life&&p.x>-30&&p.x<W+30&&p.y<H+30);
  for(const r of G.radio)r.age+=dt;
  if(G.bannerT>0)G.bannerT-=dt;
  if(G.featT>0)G.featT-=dt;
@@ -298,14 +337,16 @@ function update(dt){
  G.wind=fr.wind+Math.sin(G.t*0.23)*7;
  G.gust=Math.sin(G.t*1.7)*fr.gust*0.4+Math.sin(G.t*4.3)*fr.gust*0.22;
  if((G.gustT||0)>0)G.gust*=1.8; if(calm)G.gust*=0.25;
- G.turbulence=clamp((Math.abs(G.gust)/46)*(G.owned.deice?0.4:1),0,1);
+ G.turbulence=clamp((Math.abs(G.gust)/46)*(G.owned.deice?0.4:1)
+   *(G.refit==='storm'?1.25:1)*(G.damage.WING>50?1.5:1),0,1);
  G.icing=clamp(G.icing+(altitude()>3000?0.012:-0.03)*sdt*(G.owned.deice?0.3:1),0,1);
  G.hailT=Math.max(0,G.hailT-sdt);
  if(fr.hail>0&&Math.random()<fr.hail*0.10*sdt&&!calm){ G.hailT=3.5; addRadio('SIGNAL TOWER 4','Hail core on your track — protect the wing!',true); }
  if(G.hailT>0&&Math.random()<2.2*sdt)hurt(1.6,Math.random()<0.5?'WING':'HULL');
  /* controls / autopilot */
  let climb=0;
- if(G.demo){ const tgt=330+Math.sin(G.t*0.55)*105; climb=clamp((G.planeY-tgt)/90,-1,1); G.throttle=0.74+Math.sin(G.t*0.4)*0.08; }
+ if(G.demo){ const tgt=SHOT?302:330+Math.sin(G.t*0.55)*105;
+   climb=clamp((G.planeY-tgt)/90,-1,1); G.throttle=SHOT?0.86:0.74+Math.sin(G.t*0.4)*0.08; }
  else{
    if(k['arrowup']||k['w'])climb+=1;
    if(k['arrowdown']||k['s'])climb-=1;
@@ -313,19 +354,33 @@ function update(dt){
    if(k['arrowleft']||k['a'])G.throttle=clamp(G.throttle-0.55*sdt,0.08,1);
  }
  const boost=(k['shift']&&!G.demo)?1.28:1;
- const maxSp=(G.owned.engine?196:166)*boost*(1-G.icing*0.18);
+ const maxSp=(G.owned.engine?196:166)*boost*(1-G.icing*0.18)
+   *(G.refit==='storm'?1.08:G.refit==='cargo'?0.94:1)
+   *(G.damage.ENGINE>50?0.88:1); /* engine damage = real power loss */
  const targetSp=58+G.throttle*(maxSp-58)-climb*16;
  G.speed=lerp(G.speed,targetSp,1-Math.exp(-sdt*0.9));
  G.stall=G.speed<74?1:0;
- const lift=(G.owned.engine?1.14:1)*(G.stall?0.25:1);
+ const lift=(G.owned.engine?1.14:1)*(G.stall?0.25:1)*(G.refit==='endurance'?0.9:1);
  G.vy=lerp(G.vy,-climb*168*lift + (G.stall?120:0) + Math.sin(G.t*7.3)*G.turbulence*46,1-Math.exp(-sdt*3.2));
  G.planeY=clamp(G.planeY+G.vy*sdt,86,560);
- G.pitch=lerp(G.pitch,clamp(-G.vy/300,-0.5,0.5),1-Math.exp(-sdt*5));
+ G.pitch=lerp(G.pitch,clamp(-G.vy/300,-0.5,0.5),
+   1-Math.exp(-sdt*(G.damage.TAIL>50?2:5))); /* tail damage = pitch lag */
  G.heading=84+Math.sin(G.t*0.11)*9+G.gust*0.12;
  const adv=(G.speed*0.62+G.wind*0.35)*sdt*3.4;
+ G.prevStageDist=G.stageDist;
  G.dist+=adv; G.stageDist+=adv;
  G.clock-=sdt*(G.decision?0.25:1);
- G.fuel=Math.max(0,G.fuel-(0.32+G.throttle*0.85)*(boost>1?1.7:1)*sdt*(100/58));
+ G.fuel=Math.max(0,G.fuel-(0.32+G.throttle*0.85)*(boost>1?1.7:1)*sdt*(100/58)
+   *(G.bingoPush?1.25:1)*(G.refit==='endurance'?0.7:1));
+ /* bingo call at 25% — queued behind any live radio decision */
+ if(G.bingoArmed&&G.fuel/G.fuelMax<=0.25){ if(G.decision)G.pendingBingo=true; else triggerBingo(); }
+ else if(G.pendingBingo&&!G.decision)triggerBingo();
+ /* damage you can see: engine smoke + hull shake */
+ if(G.damage.ENGINE>35&&Math.random()<sdt*26)
+   G.particles.push({x:338,y:G.planeY+6,vx:-150-Math.random()*70,vy:-14-Math.random()*22,
+     age:0,life:1.1+Math.random()*0.8,color:'rgba(70,80,100,0.55)',
+     size:5+Math.random()*7,grav:-26});
+ if(G.damage.HULL>60)G.shake=Math.max(G.shake,1.3);
  if(G.dropCooldown>0)G.dropCooldown-=sdt;
  if(G.comboTimer>0){G.comboTimer-=sdt; if(G.comboTimer<=0)G.combo=1;}
  /* radio chatter */
@@ -341,14 +396,22 @@ function update(dt){
  /* gates */
  const capR=G.owned.scan?1.7:1;
  for(const g of G.gates){
-   if(g.hit||g.missed)continue;
+   if(g.hit||g.missed||g.near)continue;
    const sx=430+(g.x-G.stageDist);
-   if(Math.abs(g.x-G.stageDist)<26){
-     if(Math.abs(G.planeY-g.y)<g.r*capR){ g.hit=true; bumpCombo();
-       addScore(g.kind==='BONUS'?450:250,sx,g.y-g.r-14,g.kind==='BONUS'?'BONUS RING +':'RING +');
+   if(G.prevStageDist<g.x&&G.stageDist>=g.x){ /* ring plane crossed this frame */
+     const dy=Math.abs(G.planeY-g.y);
+     if(dy<g.r*capR){ g.hit=true; bumpCombo();
+       addScore(g.kind==='BONUS'?450:250,472,g.y-g.r-22,g.kind==='BONUS'?'BONUS RING +':'RING +');
+       burst(472,G.planeY,'#ffd166',46,300); burst(472,G.planeY,'#fff3d6',20,170);
        awardFeat('first_ring'); goalProgress('gates',1); G.fuel=clamp(G.fuel+1.2,0,G.fuelMax);
-     } else if(g.x<G.stageDist-30){ g.missed=true; if(!G.demo)G.combo=1; popup(sx,g.y,'RING MISSED','#ff8fa3'); }
-   } else if(g.x<G.stageDist-60){ g.missed=true; if(!G.demo)G.combo=1; }
+     } else if(dy<g.r*1.65){ /* near miss: graze keeps the combo alive */
+       g.near=true; G.nearMiss++; G.comboTimer=6;
+       addScore(150,472,g.y-g.r-22,'NEAR MISS +');
+       burst(472,G.planeY+(G.planeY<g.y?34:-34),'#ff9f43',30,260);
+       addRadio('KESTREL TOWER','That graze rattled our windows, postie.');
+       if(G.nearMiss>=3)awardFeat('near_miss3');
+     } else { g.missed=true; if(!G.demo)G.combo=1; popup(sx,g.y,'RING MISSED','#ff8fa3'); }
+   } else if(g.x<G.stageDist-80){ g.missed=true; if(!G.demo)G.combo=1; }
  }
  /* drop zones + parcels */
  for(const p of G.parcels){
@@ -361,7 +424,9 @@ function update(dt){
      for(const d of G.drops){ if(d.done)continue; const dd=Math.abs((G.dist-G.stageDist+d.x)-p.x); if(dd<bd){bd=dd;best=d;} }
      if(best&&bd<130){ best.done=true; bumpCombo();
        const perfect=bd<34; if(perfect)awardFeat('perfect_drop');
-       addScore(perfect?700:420,430+(best.x-G.stageDist),groundY-70,perfect?'BULLSEYE DROP +':'DELIVERED +');
+       addScore(Math.round((perfect?700:420)*(G.refit==='cargo'?1.5:1)),
+         430+(best.x-G.stageDist),groundY-70,perfect?'BULLSEYE DROP +':'DELIVERED +');
+       burst(430+(best.x-G.stageDist),groundY-16,'#7CFC9B',38,240);
        goalProgress('drop',1);
      } else popup(430+(p.x-G.dist),groundY-50,'PARCEL IN THE SNOW','#ffb3c1');
    }
@@ -377,10 +442,15 @@ function update(dt){
  /* birds */
  for(const b of G.birds){ if(b.hit)continue; b.ph+=sdt*9;
    if(Math.abs(b.x-G.stageDist)<30&&Math.abs(b.y-G.planeY)<30){ b.hit=true; hurt(6,'WING');
+     burst(472,G.planeY,'#ff8fa3',26,220);
      popup(430,G.planeY-64,'BIRD STRIKE!','#ff8fa3',true); if(!G.demo)G.combo=1; } }
  /* terrain scrape */
  const groundY=terrainScreenY(G.dist);
- if(G.planeY>groundY-26){ G.planeY=groundY-26; if(G.vy>40){hurt(clamp(G.vy*0.05,2,11),'GEAR');popup(430,G.planeY-60,'TERRAIN SCRAPE!','#ff8fa3',true);} G.vy=Math.min(G.vy,-30); }
+ if(G.planeY>groundY-26){ G.planeY=groundY-26;
+   if(G.vy>40){ hurt(clamp(G.vy*0.05,2,11)*(G.damage.GEAR>50?2:1),'GEAR');
+     burst(472,G.planeY+30,'#ffb703',24,200);
+     popup(430,G.planeY-60,'TERRAIN SCRAPE!','#ff8fa3',true); }
+   G.vy=Math.min(G.vy,-30); }
  /* altitude-band goal */
  const altGoal=G.goals.find(g=>g.type==='alt'&&!g.done);
  if(altGoal){ const m=altGoal.label.match(/([\d,]+)–([\d,]+)/);
@@ -403,6 +473,7 @@ function update(dt){
  if(G.fuel<=0&&G.planeY>=groundY-30)finishSortie(false,'Tanks dry in the snowfields.');
  if(hullPct()<=18)finishSortie(false,'Airframe gave up over the ridge.');
  G.warn = G.stall?'STALL — NOSE DOWN, THROTTLE UP' :
+   (G.bingoPush&&G.fuel/G.fuelMax<0.15)?'BINGO PUSH — NO RESERVE, FINISH IT' :
    G.fuel/G.fuelMax<0.15?'LOW FUEL — FIND A CELL OR DECIDE FAST' :
    G.clock<20?'STORM FRONT CLOSING THE PASS' :
    G.hailT>0?'HAIL CORE — WING DAMAGE RISK' :
@@ -495,7 +566,14 @@ function drawScene(){
      ctx.lineTo(sx-11*s+tI*2,gy-8*s+tI*9*s);ctx.lineTo(sx+11*s-tI*2,gy-8*s+tI*9*s);ctx.closePath();ctx.fill();}
    ctx.fillStyle='#3a2a1c'; ctx.fillRect(sx-2,gy-8*s,4,8*s);
    if(i%5===0){ ctx.fillStyle='rgba(255,190,90,0.95)'; ctx.beginPath();ctx.arc(sx+16,gy-7,3,0,TAU);ctx.fill();
-     ctx.fillStyle='rgba(255,190,90,0.25)'; ctx.beginPath();ctx.arc(sx+16,gy-7,11,0,TAU);ctx.fill(); } }
+     ctx.fillStyle='rgba(255,190,90,0.25)'; ctx.beginPath();ctx.arc(sx+16,gy-7,11,0,TAU);ctx.fill(); }
+   if(i%9===4){ /* lit cabin waiting on the mail */
+     ctx.fillStyle='#1d2c47'; ctx.fillRect(sx+22,gy-20,34,20);
+     ctx.fillStyle='#101d33'; ctx.beginPath();ctx.moveTo(sx+18,gy-20);ctx.lineTo(sx+39,gy-34);
+     ctx.lineTo(sx+60,gy-20);ctx.closePath();ctx.fill();
+     ctx.strokeStyle='rgba(240,248,255,0.9)';ctx.lineWidth=2.4;ctx.stroke();
+     ctx.fillStyle='rgba(255,196,90,0.28)';ctx.beginPath();ctx.arc(sx+39,gy-11,17,0,TAU);ctx.fill();
+     ctx.fillStyle='#ffc45a';ctx.fillRect(sx+29,gy-15,7,8);ctx.fillRect(sx+43,gy-15,7,8); } }
  drawWorldObjects();
  drawPlane();
  /* storm wall creeping from the left as the clock dies */
@@ -504,6 +582,14 @@ function drawScene(){
    const wg=ctx.createLinearGradient(0,0,wallW+190,0);
    wg.addColorStop(0,'rgba(16,26,48,0.92)'); wg.addColorStop(0.75,'rgba(40,60,96,0.55)'); wg.addColorStop(1,'rgba(40,60,96,0)');
    ctx.fillStyle=wg; ctx.fillRect(0,0,wallW+190,H);
+   /* swirling wall face + lightning inside the front */
+   ctx.strokeStyle='rgba(170,205,245,'+(0.10+frac*0.22)+')'; ctx.lineWidth=3;
+   for(let i=0;i<6;i++){ const wy=70+i*112+Math.sin(G.t*0.9+i*1.7)*16;
+     ctx.beginPath();ctx.arc(wallW+40,wy,52+i*7,G.t*0.7+i,G.t*0.7+i+3.6);ctx.stroke(); }
+   if(frac>0.55&&(G.t%5.3)<0.13){ ctx.strokeStyle='rgba(255,244,190,0.95)';ctx.lineWidth=3.4;
+     ctx.beginPath();let lx=wallW*0.55+30,ly=40;ctx.moveTo(lx,ly);
+     for(let seg=0;seg<6;seg++){lx+=(seg%2?26:-18);ly+=52;ctx.lineTo(lx,ly);}ctx.stroke();
+     ctx.fillStyle='rgba(220,235,255,0.13)';ctx.fillRect(0,0,W,H); }
  }
  /* hail streaks */
  if(G.hailT>0){ ctx.strokeStyle='rgba(200,235,255,0.65)'; ctx.lineWidth=2;
@@ -513,7 +599,23 @@ function drawScene(){
  ctx.fillStyle='#ffffff';
  for(const p of G.snow){ ctx.globalAlpha=0.35+p.s*0.22; ctx.beginPath();ctx.arc(p.x,p.y,p.s,0,TAU);ctx.fill(); }
  ctx.globalAlpha=1;
+ /* celebration / impact particles */
+ for(const p of G.particles){ const a=clamp(1-p.age/p.life,0,1);
+   ctx.globalAlpha=a; ctx.fillStyle=p.color;
+   ctx.beginPath();ctx.arc(p.x,p.y,p.size*(0.6+a*0.7),0,TAU);ctx.fill();
+   if(p.size<5){ ctx.strokeStyle=p.color;ctx.lineWidth=1.6;ctx.beginPath();
+     ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-p.vx*0.045,p.y-p.vy*0.045);ctx.stroke(); } }
+ ctx.globalAlpha=1;
  if(G.flash>0){ctx.fillStyle='rgba(255,70,70,'+(G.flash*0.55)+')';ctx.fillRect(0,0,W,H);}
+ /* frost creeping over the canopy glass in hail / icing */
+ if(G.hailT>0||G.icing>0.3){ for(const [fx,fy] of [[0,0],[W,0],[0,H],[W,H]]){
+   const fg2=ctx.createRadialGradient(fx,fy,10,fx,fy,330);
+   fg2.addColorStop(0,'rgba(225,244,255,0.5)');fg2.addColorStop(1,'rgba(225,244,255,0)');
+   ctx.fillStyle=fg2;ctx.fillRect(0,0,W,H); } }
+ /* cinematic vignette */
+ const vg=ctx.createRadialGradient(640,350,330,640,360,860);
+ vg.addColorStop(0,'rgba(2,6,16,0)');vg.addColorStop(1,'rgba(2,6,16,0.44)');
+ ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
 }
 function drawWorldObjects(){
  if(G.mode==='menu')return;
@@ -530,20 +632,32 @@ function drawWorldObjects(){
    if(!d.done&&Math.abs(d.x-G.stageDist)<420){ctx.strokeStyle='rgba(255,209,102,0.5)';ctx.setLineDash([5,6]);
      ctx.beginPath();ctx.moveTo(gx,gy-52);ctx.lineTo(gx,120);ctx.stroke();ctx.setLineDash([]);} }
  /* gates */
- let nextGate=null; for(const g of G.gates)if(!g.hit&&!g.missed){nextGate=g;break;}
+ let nextGate=null; for(const g of G.gates)if(!g.hit&&!g.missed&&!g.near){nextGate=g;break;}
  for(const g of G.gates){ const sx=430+(g.x-G.stageDist); if(sx<-120||sx>W+140)continue;
    const isNext=g===nextGate, pulse=1+Math.sin(G.t*5)*0.045;
+   if(isNext&&sx>300&&sx<990){ /* light pillar + chevrons pull the eye to the ring */
+     const pg=ctx.createLinearGradient(sx,80,sx,620);
+     pg.addColorStop(0,'rgba(255,209,102,0)');pg.addColorStop(0.5,'rgba(255,209,102,0.20)');
+     pg.addColorStop(1,'rgba(255,209,102,0)');
+     ctx.fillStyle=pg;ctx.fillRect(sx-26,80,52,540);
+     ctx.fillStyle='rgba(255,209,102,0.9)';
+     for(let i=0;i<3;i++){ const cx2=sx-118+i*30+((G.t*46)%30);
+       ctx.beginPath();ctx.moveTo(cx2,g.y-13);ctx.lineTo(cx2+15,g.y);ctx.lineTo(cx2,g.y+13);
+       ctx.lineTo(cx2+6,g.y);ctx.closePath();ctx.globalAlpha=0.35+i*0.3;ctx.fill(); }
+     ctx.globalAlpha=1; }
    ctx.save(); ctx.translate(sx,g.y); ctx.scale(0.62*pulse,pulse);
-   ctx.strokeStyle=g.hit?'rgba(124,252,155,0.85)':g.missed?'rgba(255,110,130,0.4)':isNext?'#ffd166':'rgba(110,220,255,0.85)';
-   ctx.lineWidth=isNext?7:5; ctx.shadowColor=ctx.strokeStyle; ctx.shadowBlur=isNext?22:10;
+   ctx.strokeStyle=g.hit?'rgba(124,252,155,0.85)':g.near?'rgba(255,159,67,0.9)':g.missed?'rgba(255,110,130,0.4)':isNext?'#ffd166':'rgba(110,220,255,0.85)';
+   ctx.lineWidth=isNext?7:5; ctx.shadowColor=ctx.strokeStyle; ctx.shadowBlur=isNext?26:10;
    ctx.beginPath();ctx.arc(0,0,g.r,0,TAU);ctx.stroke();
    ctx.shadowBlur=0; ctx.lineWidth=2; ctx.beginPath();ctx.arc(0,0,g.r-11,0,TAU);ctx.stroke();
+   ctx.setLineDash([9,13]);ctx.lineDashOffset=-G.t*34;ctx.lineWidth=2.6;
+   ctx.beginPath();ctx.arc(0,0,g.r+12,0,TAU);ctx.stroke();ctx.setLineDash([]);
    for(let i=0;i<8;i++){const a=i/8*TAU+G.t*0.7;
      ctx.fillStyle=isNext?'#fff3d6':'#bfe9ff';
      ctx.beginPath();ctx.arc(Math.cos(a)*g.r,Math.sin(a)*g.r,3.4,0,TAU);ctx.fill();}
    ctx.restore();
-   if(sx>310&&sx<970){ txt((g.hit?'✓ ':g.missed?'✗ ':'')+g.label+(g.kind==='BONUS'?' ★':''),sx,g.y-g.r-16,12,
-       g.hit?'#7CFC9B':isNext?'#ffd166':'#bfe9ff','center',true);
+   if(sx>310&&sx<970){ txt((g.hit?'✓ ':g.near?'~ NEAR ':g.missed?'✗ ':'')+g.label+(g.kind==='BONUS'?' ★':''),sx,g.y-g.r-16,12,
+       g.hit?'#7CFC9B':g.near?'#ff9f43':isNext?'#ffd166':'#bfe9ff','center',true);
    if(isNext)txt(Math.max(0,Math.round(g.x-G.stageDist))+' m',sx,g.y+g.r+24,11,'#ffffff','center',true); } }
  /* pickups */
  for(const p of G.pickups){ if(p.taken)continue; const sx=430+(p.x-G.stageDist);
@@ -581,11 +695,31 @@ function drawWorldObjects(){
    txt('BEACON',clamp(bx,70,1210),gy-126,12,'#ffd166','center',true); }
 }
 function drawPlane(){
- const px=448, py=G.mode==='menu'?330+Math.sin(G.t*1.3)*16:G.planeY;
- const halo=ctx.createRadialGradient(px,py,10,px,py,215);
- halo.addColorStop(0,'rgba(255,196,110,0.30)');halo.addColorStop(0.55,'rgba(255,170,90,0.10)');halo.addColorStop(1,'rgba(255,170,90,0)');
- ctx.fillStyle=halo;ctx.beginPath();ctx.arc(px,py,215,0,TAU);ctx.fill();
- ctx.save(); ctx.translate(px,py); ctx.rotate(G.mode==='menu'?Math.sin(G.t*1.3)*0.04:G.pitch); ctx.scale(1.78,1.78);
+ const px=472, py=G.mode==='menu'?330+Math.sin(G.t*1.3)*16:G.planeY;
+ const halo=ctx.createRadialGradient(px,py,10,px,py,250);
+ halo.addColorStop(0,'rgba(255,196,110,0.34)');halo.addColorStop(0.55,'rgba(255,170,90,0.11)');halo.addColorStop(1,'rgba(255,170,90,0)');
+ ctx.fillStyle=halo;ctx.beginPath();ctx.arc(px,py,250,0,TAU);ctx.fill();
+ /* twin contrails streaming off the wingtips */
+ for(const off of [-52,44]){ ctx.beginPath();
+   for(let i=0;i<=22;i++){ const cx2=px-30-i*17, cy2=py+off+Math.sin(G.t*4-i*0.55)*7+i*1.1;
+     i===0?ctx.moveTo(cx2,cy2):ctx.lineTo(cx2,cy2); }
+   const cg=ctx.createLinearGradient(px,0,px-400,0);
+   cg.addColorStop(0,'rgba(240,248,255,0.5)');cg.addColorStop(1,'rgba(240,248,255,0)');
+   ctx.strokeStyle=cg;ctx.lineWidth=7;ctx.lineCap='round';ctx.stroke(); }
+ /* speed streaks at high combo / high speed */
+ if(G.mode==='fly'&&(G.combo>=8||G.speed>155)){ ctx.strokeStyle='rgba(220,240,255,0.4)';
+   ctx.lineWidth=2.2;
+   for(let i=0;i<16;i++){ const sy=py-150+((i*53)%300), sx2=px+120+((i*197+G.t*1150)%560);
+     ctx.beginPath();ctx.moveTo(sx2,sy);ctx.lineTo(sx2+52+(i%4)*16,sy);ctx.stroke(); } }
+ /* landing-light beam raking the snow ahead */
+ if(G.mode==='fly'){ const bg=ctx.createLinearGradient(px+120,py,px+470,py+120);
+   bg.addColorStop(0,'rgba(255,232,170,0.20)');bg.addColorStop(1,'rgba(255,232,170,0)');
+   ctx.fillStyle=bg;ctx.beginPath();ctx.moveTo(px+122,py+4);
+   ctx.lineTo(px+470,py+58);ctx.lineTo(px+470,py+196);ctx.closePath();ctx.fill(); }
+ ctx.save(); ctx.translate(px,py);
+ ctx.rotate((G.mode==='menu'?Math.sin(G.t*1.3)*0.04:G.pitch)
+   +(G.damage.WING>50?Math.sin(G.t*3.1)*0.05:0)); /* wing damage = visible roll wobble */
+ ctx.scale(2.04,2.04);
  /* exhaust */
  ctx.fillStyle='rgba(220,235,255,0.35)';
  for(let i=0;i<5;i++){ctx.beginPath();ctx.arc(-58-i*15,4+Math.sin(G.t*9+i)*3,4+i*2.2,0,TAU);ctx.fill();}
@@ -631,6 +765,7 @@ function drawPlane(){
 }
 
 function gauge(cx,cy,r,label,val,min,max,unit,color){
+ if(G.damage.AVIONICS>50&&Math.sin(G.t*13+cx)>0.55)ctx.globalAlpha=0.35; /* avionics damage */
  ctx.fillStyle='rgba(10,24,48,0.9)';ctx.beginPath();ctx.arc(cx,cy,r,0,TAU);ctx.fill();
  ctx.strokeStyle='rgba(140,200,255,0.55)';ctx.lineWidth=1.6;ctx.stroke();
  const a0=Math.PI*0.75,a1=Math.PI*2.25,frac=clamp((val-min)/(max-min),0,1);
@@ -644,6 +779,7 @@ function gauge(cx,cy,r,label,val,min,max,unit,color){
  txt(Math.round(val)+'',cx,cy+r*0.52,15,'#ffffff','center',true);
  txt(label,cx,cy+r+13,9,'#9fc6e8','center',true);
  if(unit)txt(unit,cx,cy+r*0.52+12,8,'#9fc6e8','center');
+ ctx.globalAlpha=1;
 }
 function drawHUD(){
  /* top bar */
@@ -661,9 +797,9 @@ function drawHUD(){
  const mm=Math.floor(Math.max(0,G.clock)/60),ss=Math.floor(Math.max(0,G.clock)%60);
  txt(mm+':'+String(ss).padStart(2,'0'),712,54,30,G.clock<20?(Math.sin(G.t*8)>0?'#ff5964':'#ffb3c1'):'#ffffff','center',true);
  txt(front().name,872,30,14,'#ffb3c1','center',true);
- txt('wind '+Math.round(G.wind+G.gust)+' kt · gust '+Math.round(Math.abs(G.gust))+' kt'+(G.hailT>0?' · HAIL':'')+(G.icing>0.35?' · ICING':''),872,50,11,'#e8f4ff','center');
+ txt('wind '+Math.round(G.wind+G.gust)+' kt · gust '+Math.round(Math.abs(G.gust))+' kt'+(G.hailT>0?' · HAIL':''),872,50,11,'#e8f4ff','center');
  txt('BANK '+G.bank.toLocaleString(),1032,30,13,'#7CFC9B','center',true);
- txt('FEATS '+Object.keys(G.featsDone).length+'/12 · UPGRADES '+Object.keys(G.owned).length+'/6',1032,50,11,'#9fc6e8','center');
+ txt('FEATS '+Object.keys(G.featsDone).length+'/'+FEATS.length+' · UPGRADES '+Object.keys(G.owned).length+'/'+UPGRADES.length,1032,50,11,'#9fc6e8','center');
  txt('SORTIE '+(G.sortieIdx+1)+'/9',1180,30,14,'#ffffff','center',true);
  txt('STAGE '+(G.stageIdx+1)+'/'+sortie().stages.length,1180,50,11,'#9fc6e8','center');
  /* left: checklist + radio */
@@ -687,7 +823,7 @@ function drawHUD(){
    if(y>520)break;
  }
  /* right: instruments */
- panel(998,66,272,322);
+ panel(998,66,272,342);
  txt('✈ COCKPIT',1012,90,13,'#ffd166','left',true);
  txt('HDG '+String(Math.round(G.heading)).padStart(3,'0')+'°',1256,90,12,'#ffffff','right',true);
  gauge(1068,142,36,'AIRSPEED',G.speed,0,220,'kt','#4db2ff');
@@ -695,16 +831,34 @@ function drawHUD(){
  gauge(1068,246,36,'VERT SPEED',-G.vy*2.4,-500,500,'ft/min','#ffd166');
  gauge(1180,246,36,'GROUND SPD',groundSpeed(),0,260,'kt','#ff9f43');
  bar(1012,318,118,12,G.fuel/G.fuelMax,G.fuel/G.fuelMax<0.18?'#ff5964':'#ffb703','FUEL',Math.round(G.fuel/G.fuelMax*100)+'%');
+ /* bingo tick at 25% on the fuel bar */
+ ctx.fillStyle='#ff5964';ctx.fillRect(1012+118*0.25-1,314,2.6,20);
+ txt('BINGO',1012+118*0.25,346,8,'#ff8fa3','center',true);
  bar(1142,318,116,12,G.throttle,'#4db2ff','THROTTLE',Math.round(G.throttle*100)+'%');
- txt('WIND '+(G.wind+G.gust>=0?'→':'←')+' '+Math.abs(Math.round(G.wind+G.gust))+' kt · TURB '+Math.round(G.turbulence*100)+'% · ICE '+Math.round(G.icing*100)+'%',1012,356,11,'#cfe6ff','left',true);
+ txt('WIND '+(G.wind+G.gust>=0?'→':'←')+' '+Math.abs(Math.round(G.wind+G.gust))+' kt · TURB '+Math.round(G.turbulence*100)+'% · ICE '+Math.round(G.icing*100)+'%',1012,362,11,'#cfe6ff','left',true);
+ const burn=(0.32+G.throttle*0.85)*(100/58)*(G.bingoPush?1.25:1)*(G.refit==='endurance'?0.7:1);
+ const endSec=(burn>0?G.fuel/burn:0)*4; /* gauge reads pass-time: 4x sim compression */
+ txt('ENDURANCE '+Math.floor(endSec/60)+':'+String(Math.floor(endSec%60)).padStart(2,'0')
+   +' · RANGE ~'+Math.round(groundSpeed()*1.852*endSec/3600)+' km'
+   +(G.bingoPush?' · BINGO PUSH':''),1012,380,11,G.bingoPush?'#ff9f43':'#9be7ff','left',true);
+ txt('REFIT: '+(G.refit?REFITS.find(r=>r.id===G.refit).name:'BALANCED TRIM')
+   +' · GRAZES x'+G.nearMiss,1012,398,10.5,'#ffd166','left',true);
  /* right: airframe damage */
- panel(998,396,272,208);
- txt('🔧 AIRFRAME — HULL '+Math.round(hullPct())+'%',1012,420,13,hullPct()<45?'#ffb3c1':'#ffd166','left',true);
- y=444;
+ panel(998,416,272,188);
+ txt('🔧 AIRFRAME — HULL '+Math.round(hullPct())+'%',1012,438,13,hullPct()<45?'#ffb3c1':'#ffd166','left',true);
+ y=460;
  for(const c of COMPONENTS){ const d=G.damage[c];
    txt(c,1012,y,10.5,'#cfe6ff','left',true);
    bar(1088,y-9,126,9,1-d/100,d>55?'#ff5964':d>28?'#ffb703':'#7CFC9B');
-   txt(Math.round(100-d)+'%',1256,y,10.5,'#ffffff','right',true); y+=24; }
+   txt(Math.round(100-d)+'%',1256,y,10.5,'#ffffff','right',true); y+=21; }
+ /* worst live consequence, spelled out — damage is a system, not a number */
+ const cons=[['ENGINE',50,'power loss -12%'],['WING',50,'roll wobble, turbulence x1.5'],
+   ['TAIL',50,'pitch lag'],['AVIONICS',50,'gauges flicker'],['GEAR',50,'scrapes hurt x2'],
+   ['HULL',60,'airframe shake']].filter(c=>G.damage[c[0]]>c[1])
+   .sort((a,b)=>G.damage[b[0]]-G.damage[a[0]])[0];
+ txt(cons?'⚠ '+cons[0]+' '+Math.round(100-G.damage[cons[0]])+'% — '+cons[2]
+        :'All systems nominal — no live consequences',
+   1012,596,10.5,cons?'#ff8fa3':'#7CFC9B','left',true);
  /* chart / minimap */
  panel(10,544,420,112);
  txt('🗺 ROUTE CHART — '+stage().name,24,566,11,'#ffd166','left',true);
@@ -730,12 +884,11 @@ function drawHUD(){
  txt('✈',px,cy0+36,13,'#ffffff','center',true);
  txt('BEACON ⚑',cx1-4,cy0+12,9,'#ffd166','right',true);
  txt(Math.round(clamp(G.stageDist/stage().len,0,1)*100)+'% of stage · '+Math.max(0,Math.round(stage().len-G.stageDist))+' m to beacon',24,652,10,'#9fc6e8');
- /* bottom controls */
- panel(442,606,828,106);
- txt('CONTROLS',458,628,11,'#ffd166','left',true);
- txt('W/S or ↑/↓ climb · dive      A/D or ←/→ throttle      SHIFT boost      SPACE drop parcel',458,650,13,'#e8f4ff','left',true);
- txt('1 / 2 radio decision      F flare      P pause      R restart sortie      ENTER confirm',458,674,13,'#e8f4ff','left',true);
- txt('Thread rings for combo · drop on ⚑ crosses · grab FUEL/REPAIR · beat the front clock',458,698,11.5,'#9fc6e8');
+ /* bottom controls — compact, scene stays visible */
+ panel(442,634,828,78);
+ txt('CONTROLS',458,656,11,'#ffd166','left',true);
+ txt('W/S or ↑/↓ climb · dive     A/D or ←/→ throttle     SHIFT boost     SPACE drop parcel',458,678,13,'#e8f4ff','left',true);
+ txt('1 / 2 radio + bingo decisions     F flare     P pause     R restart     ENTER confirm',458,700,13,'#e8f4ff','left',true);
  /* banner / warning / popups / feat */
  let stackY=70;
  if(G.bannerT>0&&G.mode==='fly'){ const a=clamp(G.bannerT,0,1);
@@ -753,12 +906,20 @@ function drawHUD(){
    let guard=0;
    while(guard++<8&&placed.some(q=>Math.abs(q.x-px2)<230&&Math.abs(q.y-py2)<34))py2+=36;
    placed.push({x:px2,y:py2});
-   txt(p.text,px2,py2,p.big?24:16,p.color,'center',true); ctx.globalAlpha=1; }
+   const pop=1+Math.max(0,0.22-p.age)*1.6, fs=(p.big?27:17)*pop;
+   ctx.font='800 '+fs+'px "Segoe UI",Arial,sans-serif';ctx.textAlign='center';
+   ctx.lineWidth=6;ctx.strokeStyle='rgba(4,10,24,0.88)';
+   ctx.strokeText(p.text,px2,py2); txt(p.text,px2,py2,fs,p.color,'center',true);
+   ctx.globalAlpha=1; }
  /* combo pill under the hero plane (never on top of it) */
- if(G.mode==='fly'&&G.combo>=3&&!G.decision){ const cy2=clamp(G.planeY+104,180,556);
-   panel(370,cy2,156,36,0.72);
-   txt('COMBO x'+G.combo,448,cy2+24,18,G.combo>=8?'#ff9f43':'#ffd166','center',true);
-   bar(380,cy2+29,136,3,G.comboTimer/6,'#ff9f43'); }
+ if(G.mode==='fly'&&G.combo>=3&&!G.decision){ const cy2=clamp(G.planeY+112,180,556);
+   const maxC=G.combo>=12, pw=maxC?212:156;
+   panel(472-pw/2,cy2,pw,38,0.78);
+   if(maxC){ctx.strokeStyle='#ff9f43';ctx.lineWidth=2;
+     ctx.beginPath();ctx.roundRect(472-pw/2,cy2,pw,38,10);ctx.stroke();}
+   txt(maxC?'★ MAX COMBO x12':'COMBO x'+G.combo,472,cy2+25,19,
+     G.combo>=8?'#ff9f43':'#ffd166','center',true);
+   bar(472-pw/2+10,cy2+31,pw-20,3,G.comboTimer/6,'#ff9f43'); }
  if(G.paused){ panel(490,300,300,90,0.92); txt('PAUSED',640,340,30,'#ffffff','center',true);
    txt('P to resume',640,368,14,'#9fc6e8','center'); }
  if(G.decision)drawDecision();
@@ -780,7 +941,7 @@ function drawDecision(){
 function drawMenu(){
  panel(150,54,980,612,0.9);
  txt('WHITEOUT POST',640,122,54,'#ffffff','center',true);
- txt('9 sorties · 24 stages · 4 storm fronts · 6 upgrades · 12 feats',640,152,17,'#ffd166','center',true);
+ txt('9 sorties · 24 stages · 4 storm fronts · 8 radio decisions · 6 upgrades · 3 refits · 14 feats',640,152,16,'#ffd166','center',true);
  txt('Fly the last mountain mail through the blizzard before the pass closes.',640,178,15,'#cfe6ff','center');
  let y=216;
  SORTIES.forEach((s,i)=>{ const sel=i===G.menuSel;
@@ -792,35 +953,45 @@ function drawMenu(){
  txt('W/S climb/dive · A/D throttle · SHIFT boost · SPACE drop parcel · 1/2 radio decisions · F flare · P pause · R restart',640,542,13,'#cfe6ff','center');
  txt('Thread labelled rings to build combo, drop parcels on ⚑ crosses, mind fuel, hail and airframe damage —',640,574,13,'#9fc6e8','center');
  txt('and answer the radio: every decision costs something. Demo: ?demo=1&shot=1..4',640,596,13,'#9fc6e8','center');
- txt('BANK '+G.bank.toLocaleString()+' · FEATS '+Object.keys(G.featsDone).length+'/12 · SORTIES FLOWN '+G.sortiesDone+'/9',640,634,13,'#7CFC9B','center',true);
+ txt('BANK '+G.bank.toLocaleString()+' · FEATS '+Object.keys(G.featsDone).length+'/'+FEATS.length+' · SORTIES FLOWN '+G.sortiesDone+'/9',640,634,13,'#7CFC9B','center',true);
 }
 function drawResult(){
  const r=G.result; if(!r)return;
- panel(330,120,620,470,0.94);
- txt(r.ok?'✉ MAIL DELIVERED':'🌨 SORTIE LOST',640,182,38,r.ok?'#7CFC9B':'#ff8fa3','center',true);
- txt(sortie().name,640,212,14,'#9fc6e8','center',true);
- wrap(r.reason,420,244,440,15,'#ffffff',20);
+ panel(330,92,620,548,0.94);
+ txt(r.ok?'✉ MAIL DELIVERED':'🌨 SORTIE LOST',640,152,38,r.ok?'#7CFC9B':'#ff8fa3','center',true);
+ txt(sortie().name,640,182,14,'#9fc6e8','center',true);
+ wrap(r.reason,420,212,440,15,'#ffffff',20);
  const rows=[['Final score',r.score.toLocaleString()],['Completion bonus','+'+r.bonus.toLocaleString()],
   ['Best combo','x'+r.bestCombo],['Checklist goals',r.goalsDone+'/'+r.goalsTotal+' this stage'],
   ['Airframe hull',r.hull+'%'],['Fuel remaining',r.fuel+'%'],['Clock remaining',r.clock+'s'],
-  ['Bank (upgrade fund)',G.bank.toLocaleString()],['Feats unlocked',Object.keys(G.featsDone).length+'/12']];
- let y=306;
- for(const row of rows){ txt(row[0],420,y,15,'#cfe6ff'); txt(row[1],860,y,15,'#ffd166','right',true); y+=30; }
- txt(r.ok&&G.sortieIdx<SORTIES.length-1?'ENTER — hangar upgrades, then next sortie':'ENTER — back to route board',640,562,15,'#ffffff','center',true);
- txt('R — refly this sortie',640,586,13,'#9fc6e8','center');
+  ['Bank (upgrade fund)',G.bank.toLocaleString()],['Feats unlocked',Object.keys(G.featsDone).length+'/'+FEATS.length],
+  ['Near-miss grazes','x'+G.nearMiss],['Refit flown',G.refit?REFITS.find(r=>r.id===G.refit).name:'BALANCED TRIM']];
+ let y=268;
+ for(const row of rows){ txt(row[0],420,y,15,'#cfe6ff'); txt(row[1],860,y,15,'#ffd166','right',true); y+=27; }
+ txt(r.ok&&G.sortieIdx<SORTIES.length-1?'ENTER — hangar upgrades + refit, then next sortie':'ENTER — back to route board',640,588,15,'#ffffff','center',true);
+ txt('R — refly this sortie',640,614,13,'#9fc6e8','center');
 }
 function drawShop(){
- panel(140,80,1000,560,0.94);
- txt('🔧 HANGAR — FIELD UPGRADES',640,136,32,'#ffffff','center',true);
- txt('Bank '+G.bank.toLocaleString()+' · press 1–6 to fit one upgrade · ENTER fly '+SORTIES[Math.min(G.sortieIdx+1,8)].name,640,166,14,'#ffd166','center');
- UPGRADES.forEach((u,i)=>{ const x=190+(i%3)*310, y=200+Math.floor(i/3)*168;
-   panel(x,y,286,148,0.9);
-   txt('['+(i+1)+'] '+u.icon,x+18,y+38,13,'#9be7ff','left',true);
-   txt(u.name,x+18,y+66,16,'#ffffff','left',true);
-   wrap(u.desc,x+18,y+92,250,13,'#cfe6ff',17);
-   txt(G.owned[u.id]?'✓ FITTED':u.cost.toLocaleString()+' bank',x+18,y+132,14,
+ panel(140,56,1000,608,0.94);
+ txt('🔧 HANGAR — UPGRADES + REFIT',640,104,32,'#ffffff','center',true);
+ txt('Bank '+G.bank.toLocaleString()+' · 1–6 fit an upgrade · 7–9 choose refit (free, swaps anytime) · ENTER fly next sortie',640,132,14,'#ffd166','center');
+ UPGRADES.forEach((u,i)=>{ const x=190+(i%3)*310, y=150+Math.floor(i/3)*138;
+   panel(x,y,286,124,0.9);
+   txt('['+(i+1)+'] '+u.icon,x+18,y+32,13,'#9be7ff','left',true);
+   txt(u.name,x+18,y+58,16,'#ffffff','left',true);
+   wrap(u.desc,x+18,y+82,250,13,'#cfe6ff',17);
+   txt(G.owned[u.id]?'✓ FITTED':u.cost.toLocaleString()+' bank',x+18,y+110,14,
        G.owned[u.id]?'#7CFC9B':G.bank>=u.cost?'#ffd166':'#ff8fa3','left',true); });
- txt('Fitted: '+(Object.keys(G.owned).length?UPGRADES.filter(u=>G.owned[u.id]).map(u=>u.name).join(' · '):'none yet'),640,592,13,'#9fc6e8','center');
+ txt('REFIT FOR NEXT SORTIE — pick your trade-off',640,452,15,'#9be7ff','center',true);
+ REFITS.forEach((r,i)=>{ const x=190+i*310, y=466, sel=G.refit===r.id;
+   panel(x,y,286,104,0.9);
+   if(sel){ctx.strokeStyle='#ffd166';ctx.lineWidth=2.4;
+     ctx.beginPath();ctx.roundRect(x,y,286,104,10);ctx.stroke();}
+   txt('['+(7+i)+'] '+(sel?'✓ ':'')+r.name,x+18,y+34,16,sel?'#ffd166':'#ffffff','left',true);
+   wrap(r.desc,x+18,y+60,250,13,'#cfe6ff',17); });
+ txt('Fitted: '+(Object.keys(G.owned).length?UPGRADES.filter(u=>G.owned[u.id]).map(u=>u.name).join(' · '):'none yet')
+   +' · Refit: '+(G.refit?REFITS.find(r=>r.id===G.refit).name:'BALANCED TRIM'),640,606,13,'#9fc6e8','center');
+ txt('ENTER — take off: '+SORTIES[Math.min(G.sortieIdx+1,8)].name,640,634,14,'#ffffff','center',true);
 }
 function render(){
  ctx.save();
@@ -835,36 +1006,58 @@ function render(){
 function setupShot(n){
  G.demo=true; G.bank=4200;
  const cfg=[
-  {sortie:3,stage:1,score:48250,combo:9,clock:38,fuel:34,decision:0,feat:'combo5'},
-  {sortie:4,stage:1,score:61900,combo:7,clock:64,fuel:13,decision:-1,hail:true},
-  {sortie:6,stage:1,score:87400,combo:12,clock:47,fuel:52,decision:3,feat:'combo10'},
-  {sortie:8,stage:2,score:126750,combo:10,clock:9,fuel:21,decision:-1,feat:'storm_escape'}
+  {sortie:3,stage:1,score:48250,combo:9,clock:38,fuel:34,decision:0,feat:'combo5',refit:'cargo',near:2},
+  {sortie:4,stage:1,score:61900,combo:7,clock:64,fuel:13,decision:-2,hail:true,refit:'storm',near:1,
+   damage:{ENGINE:58,WING:64,TAIL:22,AVIONICS:18,GEAR:31,HULL:44}},
+  {sortie:6,stage:1,score:87400,combo:12,clock:47,fuel:52,decision:-1,feat:'combo10',refit:'endurance',near:3,parcel:true},
+  {sortie:8,stage:2,score:126750,combo:10,clock:9,fuel:17,decision:-1,feat:'combo10',refit:'storm',near:4,bingoPush:true,beacon:true}
  ][n-1];
  G.owned={tank:true,scan:true,deice:true};
  startSortie(cfg.sortie);
  if(cfg.stage>0){ G.stageIdx=cfg.stage; G.dist=sortie().stages.slice(0,cfg.stage).reduce((a,s)=>a+s.len,0); buildStage(); }
  G.score=cfg.score; G.combo=cfg.combo; G.bestCombo=cfg.combo; G.comboTimer=5.6;
- G.clock=cfg.clock; G.fuel=G.fuelMax*cfg.fuel/100; G.throttle=0.82; G.speed=158;
- G.damage={ENGINE:22,WING:38,TAIL:14,AVIONICS:9,GEAR:27,HULL:31};
- /* place plane mid-stage, next ring dead ahead, checklist partly ticked */
+ G.clock=cfg.clock; G.fuel=G.fuelMax*cfg.fuel/100; G.throttle=0.86; G.speed=164;
+ G.damage=cfg.damage||{ENGINE:22,WING:38,TAIL:14,AVIONICS:9,GEAR:27,HULL:31};
+ G.refit=cfg.refit; G.nearMiss=cfg.near; G.decisionsMade=3;
+ if(cfg.bingoPush){G.bingoPush=true;G.bingoArmed=false;}
+ /* climax composition: hero centre-left, next ring dead ahead at x~790,
+    previous ring just threaded behind the hero in a burst of sparks */
  const gate=G.gates[Math.min(2,G.gates.length-1)];
- G.stageDist=Math.max(300,gate.x-780); G.dist+=G.stageDist;
- G.planeY=clamp(gate.y+10,150,470);
- G.gates.forEach((g,i)=>{ if(g.x<G.stageDist-40){g.hit=i%3!==2;g.missed=!g.hit;} });
- G.goals.forEach((g,i)=>{ if(i===0){g.got=Math.max(1,g.target-1);} if(g.type==='alt')g.got=Math.floor(g.target*0.6); if(g.got>=g.target)g.done=true; });
+ gate.y=302;
+ if(cfg.beacon){ G.stageDist=stage().len-760; gate.x=G.stageDist+560; }
+ else G.stageDist=Math.max(300,gate.x-360);
+ G.dist+=G.stageDist; G.prevStageDist=G.stageDist;
+ G.planeY=302;
+ G.gates.forEach((g,i)=>{ if(g!==gate&&g.x<G.stageDist-40){g.hit=i%3!==2;g.near=!g.hit;g.missed=false;}
+   if(g!==gate&&g.x>=G.stageDist){ g.y=250+((i*67)%170);
+     if(cfg.beacon)g.x=G.stageDist+1100+i*300; } });
+ G.goals.forEach((g,i)=>{ if(i===0)g.got=Math.max(1,g.target-1);
+   if(i===1){g.got=g.target;g.done=true;} if(g.type==='alt'&&i===0)g.got=Math.floor(g.target*0.7); });
+ if(G.drops.length)G.drops[0].x=G.stageDist+(cfg.parcel?620:372);
+ if(cfg.parcel&&G.drops[1])G.drops[1].x=G.stageDist+1250;
  G.radio=[];
  addRadio('RELAY RIDGE','Static rising — front is closer than forecast, postie.',true);
  addRadio('VALE CLINIC','We see your beacon. The whole valley is holding its breath.');
  addRadio('KESTREL TOWER',front().name+' on your tail. Clock is the pass closing.');
- popup(612,226,'RING +'+(250*cfg.combo).toLocaleString(),'#ffd166',true);
- popup(782,352,'GOAL ✓ +'+(600*cfg.combo).toLocaleString(),'#7CFC9B',true);
- if(cfg.hail){G.hailT=4;G.warn='HAIL CORE — WING DAMAGE RISK';}
+ burst(500,302,'#ffd166',52,320); burst(500,302,'#fff3d6',24,180);
+ burst(790,302,'#9be7ff',18,150);
+ if(cfg.parcel){ G.parcels.push({x:G.dist+470,y:378,vy:26,vx:60,landed:false});
+   popup(716,414,'GOAL ✓ +'+(600*cfg.combo).toLocaleString(),'#7CFC9B',true);
+   popup(618,196,'RING +'+(250*cfg.combo).toLocaleString(),'#ffd166',true);
+ } else if(cfg.decision===-2){
+   popup(618,196,'HAIL CORE — WING AT 36%','#ff8fa3',true);
+ } else {
+   popup(618,196,'NEAR MISS +'+(150*cfg.combo).toLocaleString(),'#ff9f43',true);
+   burst(500,238,'#ff9f43',30,260);
+ }
+ if(cfg.hail){G.hailT=4;G.warn='HAIL CORE — WING DAMAGE RISK';G.icing=0.45;}
  if(cfg.feat){const f=FEATS.find(f=>f.id===cfg.feat);G.featsDone[cfg.feat]=true;
    G.featToast='FEAT UNLOCKED — '+f.name;G.featT=99;}
- G.pickups.forEach(p=>{p.x=G.stageDist+1050+Math.random()*500;});
- G.birds.forEach(b=>{b.x=G.stageDist+1250+Math.random()*600;});
+ G.pickups.forEach((p,i)=>{p.x=G.stageDist+(i===0?760:1600+i*200);p.y=140;});
+ G.birds.forEach((b,i)=>{b.x=G.stageDist+560+i*220;b.y=168+i*30;});
  G.nextDecisionAt=Infinity;
- if(cfg.decision>=0){ G.decision=DECISIONS[cfg.decision]; G.decisionTimer=7.4;
+ if(cfg.decision===-2){ triggerBingo(); G.decisionTimer=7.4; }
+ else if(cfg.decision>=0){ G.decision=DECISIONS[cfg.decision]; G.decisionTimer=7.4;
    addRadio(G.decision.from,G.decision.text,true); }
  G.bannerT=0;
 }
@@ -873,7 +1066,8 @@ else if(DEMO){ G.demo=true; startSortie(0); }
 window.__game=G;
 window.__counts={sorties:SORTIES.length,
  stages:SORTIES.reduce((a,s)=>a+s.stages.length,0),
- fronts:STORM_FRONTS.length,upgrades:UPGRADES.length,feats:FEATS.length};
+ fronts:STORM_FRONTS.length,decisions:DECISIONS.length,
+ upgrades:UPGRADES.length,refits:REFITS.length,feats:FEATS.length};
 
 let last=performance.now();
 function frame(now){ const dt=clamp((now-last)/1000,0,0.05); last=now;
