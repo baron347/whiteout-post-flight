@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WHITEOUT POST — 9 sorties, 24 stages, 4 storm fronts, 8 radio decisions, 6 upgrades, 3 refits, 4 rescue systems, 14 feats</title>
+<title>WHITEOUT POST — 9 sorties, 24 stages, 4 storm fronts, 8 radio decisions, 6 upgrades, 3 refits, 4 rescue systems, 8 stations remember you, 17 feats</title>
 <style>
   html,body{margin:0;padding:0;background:#050b18;height:100%;overflow:hidden}
   #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(1200px 700px at 50% 30%,#10264d 0%,#050b18 70%)}
@@ -57,6 +57,9 @@ const FEATS=[
  {id:"three_sorties",name:"ROUTE REGULAR",   desc:"Complete 3 sorties"},
  {id:"all_sorties",name:"LAST POST LEGEND",  desc:"Complete all 9 sorties"},
  {id:"near_miss3", name:"NEAR-MISS ARTIST",  desc:"Graze 3 rings without threading them"},
+ {id:"valley_friend",name:"VALLEY FRIEND",desc:"Earn 8 trust across valley stations"},
+ {id:"front_racer",name:"FRONT RACER",desc:"Deliver with 30s+ before the pass closes"},
+ {id:"logkeeper", name:"LOGKEEPER",    desc:"Fill 5 logbook entries the valley reads back"},
  {id:"bingo_push", name:"BINGO CALLER",      desc:"Finish a sortie after pushing on bingo fuel"}
 ];
 /* 3 hangar refit plans — free to swap between sorties, each trades one
@@ -155,7 +158,7 @@ const G={
  owned:{}, featsDone:{}, featToast:'', featT:0, sortiesDone:0, result:null, menuSel:0, shopSel:0,
  radioTimer:4, hailT:0, altBandT:0, demo:false, endReason:'', keys:{}, dropCooldown:0, stall:0,
  particles:[], nearMiss:0, bingoArmed:true, bingoPush:false, pendingBingo:false,
- refit:null, prevStageDist:0
+ refit:null, prevStageDist:0, trust:{}, logbook:[]
 };
 const sortie=()=>SORTIES[G.sortieIdx];
 const stage=()=>sortie().stages[G.stageIdx];
@@ -220,7 +223,10 @@ function startSortie(idx){
  G.nextDecisionAt=G.totalDist*0.32; G.popups=[]; G.parcels=[]; G.radio=[]; G.particles=[];
  G.bingoArmed=true; G.bingoPush=false; G.pendingBingo=false; G.prevStageDist=0;
  for(const c of COMPONENTS)G.damage[c]=Math.max(0,G.damage[c]-55); /* field repairs between sorties */
+ const legacy=trustTotal();
+ if(legacy>0){ G.clock+=Math.min(15,legacy); G.fuel=Math.min(G.fuelMax,G.fuel+G.fuelMax*Math.min(0.12,legacy*0.015)); }
  addRadio('KESTREL TOWER', sortie().name+' cleared for departure. '+front().name+' inbound.',true);
+ if(legacy>0)addRadio('VALLEY NET','Stations remember you: trust '+legacy+' buys +'+Math.min(15,legacy)+'s pass window and cached fuel.',true);
  addRadio('DISPATCH','Cargo: '+sortie().cargo+'. Clock is the pass closing — beat it.');
  buildStage();
 }
@@ -240,6 +246,8 @@ function finishSortie(ok,reason){
    if(G.sortiesDone>=3)awardFeat('three_sorties');
    if(G.sortiesDone>=9)awardFeat('all_sorties');
    if(G.bingoPush)awardFeat('bingo_push');
+   if(G.clock>=30)awardFeat('front_racer');
+   remember('HOME BEACON',1,'Delivered '+sortie().cargo);
  }
  G.result={ok,reason,bonus,goalsDone,goalsTotal:G.goals.length,
    score:G.score,bestCombo:G.bestCombo,hull:Math.round(hullPct()),
@@ -286,6 +294,13 @@ function dropParcel(){
  G.parcels.push({x:G.dist,y:G.planeY+16,vy:30,vx:G.speed*0.55,landed:false});
  popup(430,G.planeY+40,'PARCEL AWAY','#9be7ff');
 }
+const trustTotal=()=>Object.values(G.trust).reduce((a,b)=>a+b,0);
+function remember(station,delta,entry){
+ G.trust[station]=(G.trust[station]||0)+delta;
+ G.logbook.push({sortie:G.sortieIdx+1,station,entry,trust:G.trust[station]});
+ if(trustTotal()>=8)awardFeat('valley_friend');
+ if(G.logbook.length>=5)awardFeat('logkeeper');
+}
 function resolveDecision(which){
  if(!G.decision)return; const d=G.decision, eff=d[which][2];
  G.decisionsMade++; if(G.decisionsMade>=5)awardFeat('decider');
@@ -297,7 +312,10 @@ function resolveDecision(which){
  if(eff.gusts)G.gustT=(G.gustT||0)+eff.gusts;
  if(eff.comboReset)G.combo=1;
  if(eff.bingoPush){ G.bingoPush=true; popup(640,168,'BINGO PUSH — NO RESERVE','#ff9f43',true); }
- addRadio(d.from,'Copy that: '+d[which][0]+'. '+d[which][1]+'.',true);
+ const tDelta=which==='a'?2:1;
+ remember(d.from,tDelta,d[which][0]);
+ addRadio(d.from,'Copy that: '+d[which][0]+'. We remember this, postie. (trust '+G.trust[d.from]+')',true);
+ popup(640,238,d.from+' TRUST +'+tDelta+' · LOGBOOK '+G.logbook.length,'#9be7ff',true);
  popup(640,205,d[which][0],'#7CFC9B',true);
  G.decision=null;
 }
@@ -799,7 +817,7 @@ function drawHUD(){
  txt(front().name,872,30,14,'#ffb3c1','center',true);
  txt('wind '+Math.round(G.wind+G.gust)+' kt · gust '+Math.round(Math.abs(G.gust))+' kt'+(G.hailT>0?' · HAIL':''),872,50,11,'#e8f4ff','center');
  txt('BANK '+G.bank.toLocaleString(),1032,30,13,'#7CFC9B','center',true);
- txt('FEATS '+Object.keys(G.featsDone).length+'/'+FEATS.length+' · UPGRADES '+Object.keys(G.owned).length+'/'+UPGRADES.length,1032,50,11,'#9fc6e8','center');
+ txt('FEATS '+Object.keys(G.featsDone).length+'/'+FEATS.length+' · TRUST '+trustTotal()+' · LOG '+G.logbook.length,1046,50,11,'#9fc6e8','center');
  txt('SORTIE '+(G.sortieIdx+1)+'/9',1180,30,14,'#ffffff','center',true);
  txt('STAGE '+(G.stageIdx+1)+'/'+sortie().stages.length,1180,50,11,'#9fc6e8','center');
  /* left: checklist + radio */
@@ -861,7 +879,7 @@ function drawHUD(){
    1012,596,10.5,cons?'#ff8fa3':'#7CFC9B','left',true);
  /* chart / minimap */
  panel(10,544,420,112);
- txt('🗺 ROUTE CHART — '+stage().name,24,566,11,'#ffd166','left',true);
+ txt('🗺 CHART · FRONT RACE — '+stage().name,24,566,11,'#ffd166','left',true);
  const cx0=24,cx1=416,cy0=578,cy1=642;
  ctx.beginPath();
  for(let x=cx0;x<=cx1;x+=6){ const wx=G.dist-G.stageDist+stage().len*(x-cx0)/(cx1-cx0);
@@ -884,6 +902,11 @@ function drawHUD(){
  txt('✈',px,cy0+36,13,'#ffffff','center',true);
  txt('BEACON ⚑',cx1-4,cy0+12,9,'#ffd166','right',true);
  txt(Math.round(clamp(G.stageDist/stage().len,0,1)*100)+'% of stage · '+Math.max(0,Math.round(stage().len-G.stageDist))+' m to beacon',24,652,10,'#9fc6e8');
+ const raceGap=Math.round((clamp(G.stageDist/stage().len,0,1)-clamp(1-G.clock/sortie().time,0,1)*0.55)*100);
+ txt('front '+(raceGap>=0?raceGap+'% behind you':'AHEAD '+(-raceGap)+'%')+' · trust '+trustTotal(),416,652,10,raceGap>=0?'#7CFC9B':'#ff8fa3','right',true);
+ DECISIONS.forEach((dd,i)=>{ const sx=cx0+18+i*((cx1-cx0-36)/7), tr=G.trust[dd.from]||0;
+   ctx.fillStyle=tr>0?'#7CFC9B':'rgba(159,198,232,0.5)';ctx.beginPath();ctx.arc(sx,cy1-14,3+Math.min(3,tr),0,TAU);ctx.fill();
+   if(tr>0)txt(tr,sx,cy1-22,8,'#7CFC9B','center',true); });
  /* bottom controls — compact, scene stays visible */
  panel(442,634,828,78);
  txt('CONTROLS',458,656,11,'#ffd166','left',true);
@@ -941,7 +964,7 @@ function drawDecision(){
 function drawMenu(){
  panel(150,54,980,612,0.9);
  txt('WHITEOUT POST',640,122,54,'#ffffff','center',true);
- txt('9 sorties · 24 stages · 4 storm fronts · 8 radio decisions · 6 upgrades · 3 refits · 18 feats',640,152,16,'#ffd166','center',true);
+ txt('9 sorties · 24 stages · 4 storm fronts · 8 radio decisions · 6 upgrades · 3 refits · 4 rescue systems · 17 feats',640,152,16,'#ffd166','center',true);
  txt('Fly the last mountain mail through the blizzard before the pass closes.',640,178,15,'#cfe6ff','center');
  let y=216;
  SORTIES.forEach((s,i)=>{ const sel=i===G.menuSel;
@@ -965,7 +988,7 @@ function drawResult(){
   ['Best combo','x'+r.bestCombo],['Checklist goals',r.goalsDone+'/'+r.goalsTotal+' this stage'],
   ['Airframe hull',r.hull+'%'],['Fuel remaining',r.fuel+'%'],['Clock remaining',r.clock+'s'],
   ['Bank (upgrade fund)',G.bank.toLocaleString()],['Feats unlocked',Object.keys(G.featsDone).length+'/'+FEATS.length],
-  ['Near-miss grazes','x'+G.nearMiss],['Refit flown',G.refit?REFITS.find(r=>r.id===G.refit).name:'BALANCED TRIM']];
+  ['Near-miss grazes','x'+G.nearMiss],['Valley trust / logbook',trustTotal()+' trust · '+G.logbook.length+' entries'],['Refit flown',G.refit?REFITS.find(r=>r.id===G.refit).name:'BALANCED TRIM']];
  let y=268;
  for(const row of rows){ txt(row[0],420,y,15,'#cfe6ff'); txt(row[1],860,y,15,'#ffd166','right',true); y+=27; }
  txt(r.ok&&G.sortieIdx<SORTIES.length-1?'ENTER — hangar upgrades + refit, then next sortie':'ENTER — back to route board',640,588,15,'#ffffff','center',true);
@@ -1019,6 +1042,10 @@ function setupShot(n){
  G.clock=cfg.clock; G.fuel=G.fuelMax*cfg.fuel/100; G.throttle=0.86; G.speed=164;
  G.damage=cfg.damage||{ENGINE:22,WING:38,TAIL:14,AVIONICS:9,GEAR:27,HULL:31};
  G.refit=cfg.refit; G.nearMiss=cfg.near; G.decisionsMade=3;
+ G.trust={'KESTREL TOWER':3,'VALE CLINIC':2,'LANTERN PASS':2,'RELAY RIDGE':1};
+ G.logbook=[{sortie:1,station:'VALE CLINIC',entry:'DROP THE CELL',trust:2},
+  {sortie:2,station:'LANTERN PASS',entry:'MARK THE FLARE',trust:2},
+  {sortie:3,station:'KESTREL TOWER',entry:'DETOUR SOUTH',trust:3}];
  if(cfg.bingoPush){G.bingoPush=true;G.bingoArmed=false;}
  /* climax composition: hero centre-left, next ring dead ahead at x~790,
     previous ring just threaded behind the hero in a burst of sparks */

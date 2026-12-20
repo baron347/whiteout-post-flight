@@ -1,4 +1,4 @@
-# WHITEOUT POST: 9 sorties, 24 stages, 4 storm fronts, 8 radio decisions, 6 upgrades, 3 refits, 4 rescue systems, 14 feats — fly the last mountain mail through the blizzard before the pass closes
+# WHITEOUT POST: 9 sorties, 24 stages, 4 storm fronts, 8 radio decisions, 6 upgrades, 3 refits, 4 rescue systems, 8 stations remember you, 17 feats — fly the last mountain mail through the blizzard before the pass closes
 
 [![Competition](https://make.fun/badge/best-flight-game-20261220-1200.svg)](https://make.fun/bounty/best-flight-game-20261220-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 [![Rank](https://make.fun/badge/best-flight-game-20261220-1200/baron347/whiteout-post-flight/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
