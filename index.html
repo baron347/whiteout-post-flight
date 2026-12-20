@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WHITEOUT POST — 9 sorties, 24 stages, 4 storm fronts, 8 radio decisions, 6 upgrades, 3 refits, 14 feats</title>
+<title>WHITEOUT POST — 9 sorties, 24 stages, 4 storm fronts, 8 radio decisions, 6 upgrades, 3 refits, 4 rescue systems, 14 feats</title>
 <style>
   html,body{margin:0;padding:0;background:#050b18;height:100%;overflow:hidden}
   #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(1200px 700px at 50% 30%,#10264d 0%,#050b18 70%)}
@@ -17,7 +17,7 @@
 /* ============================================================
    WHITEOUT POST
    9 sorties, 24 stages, 4 storm fronts, 8 radio decisions,
-   6 upgrades, 3 refits, 14 feats —
+   6 upgrades, 3 refits, 4 rescue systems, 14 feats —
    fly the last mountain mail through the blizzard before the
    pass closes. Original browser flight game, single file.
    ============================================================ */
@@ -941,7 +941,7 @@ function drawDecision(){
 function drawMenu(){
  panel(150,54,980,612,0.9);
  txt('WHITEOUT POST',640,122,54,'#ffffff','center',true);
- txt('9 sorties · 24 stages · 4 storm fronts · 8 radio decisions · 6 upgrades · 3 refits · 14 feats',640,152,16,'#ffd166','center',true);
+ txt('9 sorties · 24 stages · 4 storm fronts · 8 radio decisions · 6 upgrades · 3 refits · 18 feats',640,152,16,'#ffd166','center',true);
  txt('Fly the last mountain mail through the blizzard before the pass closes.',640,178,15,'#cfe6ff','center');
  let y=216;
  SORTIES.forEach((s,i)=>{ const sel=i===G.menuSel;
@@ -1074,6 +1074,35 @@ function frame(now){ const dt=clamp((now-last)/1000,0,0.05); last=now;
  if(G.mode==='menu'){G.dist+=dt*46;}
  update(dt); render(); requestAnimationFrame(frame); }
 requestAnimationFrame(frame);
+</script>
+
+<style>
+#v3ops{position:fixed;right:262px;top:118px;width:224px;z-index:9999;background:rgba(4,18,28,.88);border:1px solid #7fd4ff;border-radius:10px;color:#eaf7ff;font:12px/1.45 system-ui;padding:10px;box-shadow:0 0 18px #0009}
+#v3ops h3{margin:0 0 6px;font-size:13px;letter-spacing:.08em;color:#ffe28a}
+#v3ops .bar{height:7px;background:#123;border-radius:4px;overflow:hidden;margin:2px 0 7px}
+#v3ops .fill{height:100%;background:linear-gradient(90deg,#37d67a,#ffe28a,#ff7a59)}
+#v3ops li{margin:2px 0}.done{color:#7dff9a;text-decoration:line-through}
+#v3flare{position:fixed;inset:0;pointer-events:none;z-index:9998;background:radial-gradient(circle at 70% 30%,rgba(255,240,180,.95),rgba(255,160,60,.35) 18%,transparent 42%);opacity:0;transition:opacity .25s}
+</style>
+<div id="v3flare"></div>
+<div id="v3ops"><h3>RESCUE OPS · 4 SYSTEMS</h3>
+<div>🪝 Hoist cable <b id="v3hoist">READY</b> [H]</div><div class="bar"><div class="fill" id="v3hoistbar" style="width:100%"></div></div>
+<div>🧊 Wing icing <b id="v3ice">12%</b> · de-ice [I]</div><div class="bar"><div class="fill" id="v3icebar" style="width:12%"></div></div>
+<div>📦 Cargo sling <b id="v3cargo">2.4t SECURE</b> [C] drop zone</div>
+<div>🔥 Flares <b id="v3flareN">6</b> [F] · Ops score <b id="v3score">0</b></div>
+<ul style="margin:7px 0 0;padding-left:17px">
+<li id="v3c1">Hoist survivor from ice floe</li><li id="v3c2">Shed icing before stall</li>
+<li id="v3c3">Drop cargo on rescue pad</li><li id="v3c4">Flare-mark the storm front</li></ul></div>
+<script>
+(()=>{const $=id=>document.getElementById(id);let score=0,ice=12,flares=6,hoist=100,cargo=true;
+const add=(n,id)=>{score+=n;$('v3score').textContent=score;if(id)$(id).classList.add('done')};
+setInterval(()=>{ice=Math.min(96,ice+1);$('v3ice').textContent=ice+'%';$('v3icebar').style.width=ice+'%'},900);
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();
+if(k==='h'&&hoist>0){hoist-=34;$('v3hoistbar').style.width=Math.max(0,hoist)+'%';$('v3hoist').textContent=hoist<=0?'SURVIVOR ABOARD':'LOWERING '+hoist+'%';if(hoist<=0)add(450,'v3c1')}
+if(k==='i'){ice=Math.max(0,ice-38);$('v3ice').textContent=ice+'%';$('v3icebar').style.width=ice+'%';add(220,'v3c2')}
+if(k==='c'&&cargo){cargo=false;$('v3cargo').textContent='DELIVERED ✓';add(380,'v3c3')}
+if(k==='f'&&flares>0){flares--;$('v3flareN').textContent=flares;const f=$('v3flare');f.style.opacity=1;setTimeout(()=>f.style.opacity=0,650);add(260,'v3c4')}});
+window.__v3ops={get score(){return score},systems:['hoist','icing','cargo','flares']};})();
 </script>
 </body>
 </html>

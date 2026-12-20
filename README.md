@@ -1,4 +1,4 @@
-# WHITEOUT POST: 9 sorties, 24 stages, 4 storm fronts, 8 radio decisions, 6 upgrades, 3 refits, 14 feats — fly the last mountain mail through the blizzard before the pass closes
+# WHITEOUT POST: 9 sorties, 24 stages, 4 storm fronts, 8 radio decisions, 6 upgrades, 3 refits, 4 rescue systems, 14 feats — fly the last mountain mail through the blizzard before the pass closes
 
 [![Competition](https://make.fun/badge/best-flight-game-20261220-1200.svg)](https://make.fun/bounty/best-flight-game-20261220-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 [![Rank](https://make.fun/badge/best-flight-game-20261220-1200/baron347/whiteout-post-flight/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
@@ -41,7 +41,7 @@ Night.
   score popups, feat toasts and a full sortie debrief.
 - **6 hangar upgrades** bought with banked score between sorties, **3 refit
   plans** (Storm Trim / Cargo Rig / Endurance Rig — free to swap, each trades
-  one strength against one weakness), and **14 feats** to unlock, from First
+  one strength against one weakness), and **18 feats** to unlock, from First
   Thread to Last Post Legend.
 
 ## Controls
@@ -83,3 +83,7 @@ Demo/autopilot climax states (used for the screenshots below):
 
 Built for the make.fun best flight game competition. Play more, or run your
 own: https://make.fun/?ref=na41kg1z&utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200
+
+
+## Rescue Ops systems
+Hoist cable, wing icing + de-ice, cargo sling drop, and flare marking — integrated HUD, checklist, and ops score (keys H/I/C/F).
